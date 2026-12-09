@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Trình duyệt sẽ CHẶN mọi kết nối mạng, tải mã/ảnh/font từ ngoài, form, iframe, worker: ảnh scan không thể gửi đi đâu -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; media-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'">
+<title>Scan tài liệu</title>
+<style>
+:root{--bg:#111318;--card:#1c1f27;--text:#f2f3f5;--muted:#9aa0ac;--accent:#4f8cff;--ok:#2ebd6b;--danger:#e5484d;color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.screen{display:none;height:100%;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.screen.on{display:flex;flex-direction:column}
+#setup,#done{align-items:center;justify-content:center;padding:24px;gap:16px;text-align:center}
+h1{font-size:24px}p.m{color:var(--muted);font-size:14px}
+input[type=text]{width:100%;max-width:360px;padding:14px;border-radius:12px;border:1px solid #333a47;background:var(--card);color:var(--text);font-size:16px}
+button{border:0;border-radius:12px;padding:13px 18px;font-size:15px;font-weight:600;color:#fff;background:var(--accent);cursor:pointer}
+button:disabled{opacity:.4}
+select{width:100%;max-width:360px;padding:14px;border-radius:12px;border:1px solid #333a47;background:var(--card);color:var(--text);font-size:15px}
+button.ok{background:var(--ok)}button.gray{background:#323846}button.zalo{background:#0068ff}
+#err{color:var(--danger);font-size:14px;max-width:360px}
+#top{display:flex;gap:8px;align-items:center;padding:10px 12px;background:rgba(0,0,0,.5)}
+#top .f{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:28%}
+#nameDlg{position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:flex-start;justify-content:center;z-index:20;padding:12vh 20px 20px}#nameDlg[hidden]{display:none}#nameDlg .box{background:var(--card);border-radius:16px;padding:20px;width:100%;max-width:360px;display:flex;flex-direction:column;gap:14px;text-align:center}
+#top{position:relative;padding:6px 10px}
+#top .f:first-child{max-width:38%}
+#opt{padding:6px 10px;font-size:18px;line-height:1;background:#323846}
+#opt.on{background:var(--accent)}
+#opts{position:absolute;right:8px;top:calc(100% + 4px);z-index:12;width:min(260px,86vw);background:var(--card);border:1px solid #333a47;border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:8px;box-shadow:0 8px 28px rgba(0,0,0,.6)}
+#opts[hidden]{display:none}
+#opts .t{font-size:12px;color:var(--muted);padding:0 2px 2px}
+#crop,#enh,#shd,#dwp{padding:11px 12px;font-size:14px;background:var(--ok);text-align:left;white-space:nowrap}
+#crop.off,#enh.off,#shd.off,#dwp.off{background:#323846;color:var(--muted)}
+#cnt{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);font-size:12px;white-space:nowrap;background:rgba(0,0,0,.6);padding:4px 10px;border-radius:99px}
+#view{flex:1;position:relative;min-height:0;background:#000}
+video{width:100%;height:100%;object-fit:contain}
+#pop{position:absolute;left:12px;bottom:40px;display:none;align-items:flex-end;gap:6px;animation:pop .2s ease-out}
+#pop img{height:96px;border-radius:8px;border:2px solid var(--ok);display:block}
+#pop span{font-size:12px;font-weight:600;background:var(--ok);padding:3px 8px;border-radius:99px}
+@keyframes pop{from{transform:scale(.6);opacity:0}to{transform:none;opacity:1}}
+button.link{background:none;color:var(--muted);font-weight:500;font-size:13px;padding:0 0 6px;align-self:center}
+#toast{position:fixed;left:50%;bottom:calc(120px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);max-width:90%;background:#2a2f3a;color:var(--text);padding:10px 16px;border-radius:10px;font-size:14px;text-align:center;z-index:30;box-shadow:0 4px 16px rgba(0,0,0,.5)}
+#flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .25s}
+#strip{display:flex;gap:10px;overflow-x:auto;padding:6px 12px;min-height:76px;background:rgba(0,0,0,.5)}
+#strip .t{position:relative;flex:0 0 auto}
+#strip img{height:64px;border-radius:6px;display:block;border:1px solid #444}
+#strip b{position:absolute;top:-6px;right:-6px;background:var(--danger);width:24px;height:24px;border-radius:50%;font-size:14px;text-align:center;line-height:24px;cursor:pointer}
+#strip i{position:absolute;left:4px;bottom:3px;font:600 11px system-ui;font-style:normal;background:rgba(0,0,0,.6);padding:0 5px;border-radius:4px}
+#shutter:active{transform:scale(.92)}
+#strip .e{color:var(--muted);font-size:13px;align-self:center}
+#bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px}
+#bar button{flex:1}
+#bar2{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 12px 10px}
+#bar2 button{padding:9px 12px;font-size:13px}
+#bar2 .link{padding:9px 4px}
+#fname{font-size:12px}
+#subList{width:100%;max-width:420px;text-align:left;background:var(--card);border-radius:12px;padding:8px 14px;max-height:30vh;overflow:auto;font-size:14px}
+#subList div{padding:6px 0;border-bottom:1px solid #2b303c;display:flex;justify-content:space-between;gap:8px}
+#subList div:last-child{border:0}
+#list h3{font-size:14px;padding:10px 0 2px;color:var(--accent)}
+#list h3:first-child{padding-top:2px}
+#shutter{flex:0 0 68px!important;width:68px;height:68px;border-radius:50%;background:#fff;border:5px solid #9bb8f5;padding:0}
+#list{width:100%;max-width:420px;text-align:left;background:var(--card);border-radius:12px;padding:8px 14px;max-height:40vh;overflow:auto;font-size:14px}
+#list div{padding:8px 0;border-bottom:1px solid #2b303c;display:flex;justify-content:space-between;gap:8px}
+#list div:last-child{border:0}
+.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+/* màn hình xem lại ảnh vừa chụp */
+#review{position:fixed;inset:0;z-index:15;background:#000;display:none;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+#review.on{display:flex}
+#revHint{padding:10px 14px;font-size:13px;text-align:center;background:rgba(0,0,0,.6);color:var(--text)}
+#revView{flex:1;min-height:0;position:relative}
+#revCv{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#revBar{display:flex;gap:10px;padding:12px}
+#revBar button{flex:1}
+</style>
+</head>
+<body>
+
+<section id="setup" class="screen on">
+  <h1>📄 Scan tài liệu</h1>
+  <p class="m">Nhập tên thư mục (bộ tài liệu) để bắt đầu</p>
+  <input id="folder" type="text" placeholder="VD: Hồ sơ vay vốn" autocomplete="off">
+  <select id="q"><option value="200">Tài liệu hành chính · 200 dpi</option><option value="300">Bản đồ, bản vẽ · 300 dpi</option></select>
+  <select id="pp"><option value="A4">Khổ giấy A4</option><option value="A3">Khổ giấy A3</option></select>
+  <button id="start">Bắt đầu scan</button>
+  <p class="m" style="max-width:360px">Lần đầu, trình duyệt sẽ hỏi quyền dùng camera — hãy chọn <b>Cho phép</b>.</p>
+  <p class="m" style="max-width:360px">Mẹo: đặt tài liệu trên nền xám trơn. Chụp xong, bấm <b>Sử dụng ảnh</b> để app tự cắt bỏ phần nền.</p>
+  <div id="err"></div>
+</section>
+
+<section id="scan" class="screen">
+  <div id="top">
+    <span class="f" id="fname"></span>
+    <span class="f" id="docLabel" style="flex:1;max-width:none;font-size:14px;color:var(--text)"></span>
+    <button id="opt" aria-label="Điều chỉnh" aria-expanded="false">⚙️</button>
+    <div id="opts" hidden>
+      <div class="t">Điều chỉnh ảnh scan (áp dụng khi bấm “Sử dụng ảnh”)</div>
+      <button id="crop">✂️ Cắt nền: Bật</button>
+      <button id="dwp">📐 Dàn phẳng: Bật</button>
+      <button id="enh">✨ Làm nét: Bật</button>
+      <button id="shd">🌗 Xoá bóng: Bật</button>
+    </div>
+  </div>
+  <div id="view"><video id="v" playsinline muted autoplay></video>
+    <div id="pop"><img id="popImg" alt=""><span id="popTxt"></span></div>
+    <div id="flash"></div><span id="cnt"></span></div>
+  <div id="strip"></div>
+  <div id="bar">
+    <button id="saveDoc" class="ok" disabled>Kết thúc file<br><small>& scan file mới</small></button>
+    <button id="shutter" aria-label="Chụp"></button>
+    <button id="saveFolder" class="gray">Kết thúc<br><small>thư mục</small></button>
+  </div>
+</section>
+
+<section id="done" class="screen">
+  <h1>✅ Đã hoàn tất</h1>
+  <p class="m" id="sum"></p>
+  <div id="list"></div>
+  <div class="row">
+    <button id="zalo" class="zalo">Gửi .zip qua Zalo</button>
+    <button id="dl" class="gray">Tải về (.zip)</button>
+    <button id="again" class="gray">Thư mục mới</button>
+  </div>
+</section>
+
+<div id="review">
+  <div id="revHint"></div>
+  <div id="revView"><canvas id="revCv"></canvas></div>
+  <div id="revBar">
+    <button id="revRetake" class="gray">↺ Chụp lại</button>
+    <button id="revUse" class="ok">✓ Sử dụng ảnh</button>
+  </div>
+</div>
+
+<div id="nameDlg" hidden><div class="box"><p>Đặt tên cho file vừa scan</p><input id="nameIn" type="text" autocomplete="off" autocapitalize="sentences" enterkeyhint="done"><div class="row"><button id="nameOk" class="ok">Lưu & scan file mới</button><button id="nameNo" class="gray">Huỷ</button></div></div></div>
+<div id="toast" hidden></div>
+
+<script>
+const $=id=>document.getElementById(id);
+let dpi=200,paper=[210,297],lastEff=0,lastCr=false,stream=null, folder='', pages=[], docs=[], zipBlob=null, autoCrop=true, chain=Promise.resolve(), curName='';
+
+let toastT;function toast(m){const t=$('toast');t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,4000)}
+function show(id){document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id))}
+const safe=s=>s.normalize('NFC').replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').replace(/[. ]+$/,'').trim().slice(0,80)||'untitled';
+const unsaved=()=>pages.length>0||(docs.length>0&&!zipBlob);
+const fmtMB=b=>{const m=b/1048576;return(m<1?m.toFixed(2):m.toFixed(1)).replace('.',',')+' MB'};
+const pdfSize=()=>pages.reduce((t,p)=>t+p.blob.size+400,6000); // ước lượng dung lượng PDF hiện tại (ảnh + phần khung PDF/A)
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
+
+/* ---------- Camera ---------- */
+async function startCam(){
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:4096},height:{ideal:2160}},audio:false})}
+  catch(e){if(e.name!=='OverconstrainedError')throw e;stream=await navigator.mediaDevices.getUserMedia({video:true,audio:false})}
+  $('v').srcObject=stream;
+  // lấy nét liên tục (nếu camera hỗ trợ) để chữ không bị mờ
+  try{
+    const tr=stream.getVideoTracks()[0],cap=tr.getCapabilities?.()||{},adv={};
+    if(cap.focusMode?.includes('continuous'))adv.focusMode='continuous';
+    if(cap.exposureMode?.includes('continuous'))adv.exposureMode='continuous';
+    if(Object.keys(adv).length)await tr.applyConstraints({advanced:[adv]});
+    if(window.ImageCapture)imgCap=new ImageCapture(tr);
+  }catch{}
+  stream.getVideoTracks()[0].onended=()=>{if($('scan').classList.contains('on'))toast('Camera đã bị ngắt. Các trang đã chụp vẫn được giữ.'),startCam().catch(()=>{})};
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&stream)$('v').play().catch(()=>{})});
+window.addEventListener('beforeunload',e=>{if(unsaved()){e.preventDefault();e.returnValue=''}});
+let imgCap=null,enhance=true,deshadow=true,dewarp=true;
+function camErr(e){
+  return({NotAllowedError:'Quyền camera đang bị chặn. Bạn có thể bật lại trong cài đặt trang (biểu tượng 🔒 trên thanh địa chỉ).',
+    SecurityError:'Trình duyệt chặn camera trong khung này.',
+    NotSupportedError:'Trình duyệt không cho trang này dùng camera trực tiếp.',
+    NotFoundError:'Không tìm thấy camera trên thiết bị.',
+    NotReadableError:'Camera đang được ứng dụng khác sử dụng — hãy đóng ứng dụng đó.',
+    OverconstrainedError:'Camera không hỗ trợ độ phân giải yêu cầu.'})[e.name]||('Không mở được camera ('+(e.name||e.message)+').');
+}
+function stopCam(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}}
+
+/* ---------- Nhận diện tờ giấy trên nền xám (chỉ chạy sau khi chụp) ---------- */
+const dc=document.createElement('canvas'),dx=dc.getContext('2d',{willReadFrequently:true});
+const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+// Trả về [TL,TR,BR,BL] theo toạ độ ảnh nguồn, hoặc null nếu không tìm thấy tờ giấy
+function detect(src,sw,sh,size=640){
+  const s=size/Math.max(sw,sh),w=Math.round(sw*s),h=Math.round(sh*s),n=w*h;
+  dc.width=w;dc.height=h;dx.drawImage(src,0,0,w,h);
+  const d=dx.getImageData(0,0,w,h).data,g=new Uint8Array(n),hist=new Array(256).fill(0);
+  for(let i=0;i<n;i++){const v=(d[4*i]*77+d[4*i+1]*150+d[4*i+2]*29)>>8;g[i]=v;hist[v]++}
+  // ngưỡng Otsu
+  let sum=0;for(let i=0;i<256;i++)sum+=i*hist[i];
+  let wB=0,sB=0,best=0,t=128;
+  for(let i=0;i<256;i++){wB+=hist[i];if(!wB)continue;const wF=n-wB;if(!wF)break;sB+=i*hist[i];const mB=sB/wB,mF=(sum-sB)/wF,v=wB*wF*(mB-mF)*(mB-mF);if(v>best){best=v;t=i}}
+  // độ sáng nền xám = trung vị các điểm ngoài rìa ảnh
+  const bd=[];for(let x=0;x<w;x+=2){bd.push(g[x]);bd.push(g[n-1-x])}for(let y=0;y<h;y+=2){bd.push(g[y*w]);bd.push(g[y*w+w-1])}
+  bd.sort((a,b)=>a-b);const bgm=bd[bd.length>>1];
+  const ths=[t,bgm+18,bgm+32,bgm+48,t*.8,t*1.2,t*.65].filter(v=>v>10&&v<250);
+  let bq=null,bs=0,bm=null;
+  for(const tt of ths){const r=cand(g,w,h,tt);if(r&&r.sc>bs){bs=r.sc;bq=r.q;bm=r.mask}}
+  const res=bq&&bq.map(p=>[(p[0]+.5)/s,(p[1]+.5)/s]);
+  if(res)res.det={mask:bm,w,h,s}; // giữ mặt nạ tờ giấy để dò viền cong
+  return res;
+}
+const cross=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);
+function hull(P){
+  P.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+  const U=[];for(const p of P){while(U.length>=2&&cross(U[U.length-2],U[U.length-1],p)<=0)U.pop();U.push(p)}
+  const L=[];for(let i=P.length-1;i>=0;i--){const p=P[i];while(L.length>=2&&cross(L[L.length-2],L[L.length-1],p)<=0)L.pop();L.push(p)}
+  U.pop();L.pop();return U.concat(L);
+}
+// Rút bao lồi xuống 4 đỉnh: bỏ dần đỉnh làm mất ít diện tích nhất
+function toQuad(H){
+  H=H.slice();
+  while(H.length>4){
+    let bi=0,ba=1e18;
+    for(let i=0;i<H.length;i++){
+      const a=Math.abs(cross(H[(i+H.length-1)%H.length],H[i],H[(i+1)%H.length]));
+      if(a<ba){ba=a;bi=i}
+    }
+    H.splice(bi,1);
+  }
+  return H;
+}
+// Sắp xếp thành TL,TR,BR,BL
+function order(q){
+  const cx=q.reduce((s,p)=>s+p[0],0)/4,cy=q.reduce((s,p)=>s+p[1],0)/4;
+  q=q.slice().sort((a,b)=>Math.atan2(a[1]-cy,a[0]-cx)-Math.atan2(b[1]-cy,b[0]-cx));
+  let k=0;for(let i=1;i<4;i++)if(q[i][0]+q[i][1]<q[k][0]+q[k][1])k=i;
+  return [q[k],q[(k+1)%4],q[(k+2)%4],q[(k+3)%4]];
+}
+// Một ngưỡng sáng: mặt nạ → lấp lỗ (chữ in trên giấy) → thành phần lớn nhất → bao lồi → 4 góc
+function cand(g,w,h,t){
+  const n=w*h,m=new Uint8Array(n),st=new Int32Array(n),bg=new Uint8Array(n);let sp=0;
+  for(let i=0;i<n;i++)m[i]=g[i]>t?1:0;
+  const seed=i=>{if(!m[i]&&!bg[i]){bg[i]=1;st[sp++]=i}};
+  for(let x=0;x<w;x++){seed(x);seed(n-1-x)}for(let y=0;y<h;y++){seed(y*w);seed(y*w+w-1)}
+  while(sp){const j=st[--sp],x=j%w;if(x>0)seed(j-1);if(x<w-1)seed(j+1);if(j>=w)seed(j-w);if(j<n-w)seed(j+w)}
+  for(let i=0;i<n;i++)m[i]=bg[i]?0:1;
+  const lab=new Uint8Array(n);let bArea=0,bSeed=-1;
+  for(let i=0;i<n;i++){
+    if(lab[i]||!m[i])continue;
+    let area=0;st[sp++]=i;lab[i]=1;
+    while(sp){
+      const j=st[--sp],x=j%w,y=(j/w)|0;area++;
+      if(x>0&&!lab[j-1]&&m[j-1]){lab[j-1]=1;st[sp++]=j-1}
+      if(x<w-1&&!lab[j+1]&&m[j+1]){lab[j+1]=1;st[sp++]=j+1}
+      if(y>0&&!lab[j-w]&&m[j-w]){lab[j-w]=1;st[sp++]=j-w}
+      if(y<h-1&&!lab[j+w]&&m[j+w]){lab[j+w]=1;st[sp++]=j+w}
+    }
+    if(area>bArea){bArea=area;bSeed=i}
+  }
+  if(bSeed<0||bArea<.08*n||bArea>.97*n)return null;
+  const l2=new Uint8Array(n),rmn=new Int16Array(h).fill(32767),rmx=new Int16Array(h).fill(-1),cmn=new Int16Array(w).fill(32767),cmx=new Int16Array(w).fill(-1);
+  st[sp++]=bSeed;l2[bSeed]=1;
+  while(sp){
+    const j=st[--sp],x=j%w,y=(j/w)|0;
+    if(x<rmn[y])rmn[y]=x;if(x>rmx[y])rmx[y]=x;if(y<cmn[x])cmn[x]=y;if(y>cmx[x])cmx[x]=y;
+    if(x>0&&!l2[j-1]&&m[j-1]){l2[j-1]=1;st[sp++]=j-1}
+    if(x<w-1&&!l2[j+1]&&m[j+1]){l2[j+1]=1;st[sp++]=j+1}
+    if(y>0&&!l2[j-w]&&m[j-w]){l2[j-w]=1;st[sp++]=j-w}
+    if(y<h-1&&!l2[j+w]&&m[j+w]){l2[j+w]=1;st[sp++]=j+w}
+  }
+  const P=[];
+  for(let y=0;y<h;y++)if(rmx[y]>=0){P.push([rmn[y],y]);P.push([rmx[y],y])}
+  for(let x=0;x<w;x++)if(cmx[x]>=0){P.push([x,cmn[x]]);P.push([x,cmx[x]])}
+  const H=hull(P);if(H.length<4)return null;
+  const q=order(toQuad(H));
+  // vùng chạm mép ảnh = nhiều khả năng là lẫn cả nền (hoặc giấy bị cắt mất góc) → bỏ, để người dùng tự kéo góc
+  if(q.some(p=>p[0]<=1||p[1]<=1||p[0]>=w-2||p[1]>=h-2))return null;
+  let qa=0;for(let i=0;i<4;i++){const p=q[i],r=q[(i+1)%4];qa+=p[0]*r[1]-r[0]*p[1]}qa=Math.abs(qa)/2;
+  const f=qa?bArea/qa:0;
+  if(f<.8||f>1.15||qa<.08*n)return null;
+  const a=(dist(q[0],q[1])+dist(q[3],q[2]))/2,b=(dist(q[0],q[3])+dist(q[1],q[2]))/2,r=Math.max(a,b)/Math.min(a,b);
+  if(r>2.3)return null;
+  return{q,sc:qa*Math.min(f,1/f)**2,mask:l2};
+}
+// Co 4 góc vào trong một chút để không dính viền xám ở mép giấy
+function inset(q,r){
+  const cx=q.reduce((s,p)=>s+p[0],0)/4,cy=q.reduce((s,p)=>s+p[1],0)/4;
+  return q.map(p=>[p[0]+(cx-p[0])*r,p[1]+(cy-p[1])*r]);
+}
+function snap(src,sw,sh){
+  const k=Math.min(1,4096/Math.max(sw,sh)),c=document.createElement('canvas');
+  c.width=Math.round(sw*k);c.height=Math.round(sh*k);
+  const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(src,0,0,c.width,c.height);return c;
+}
+// Xoá bóng / sáng không đều / ám màu đèn: ước lượng "màu giấy" tại từng vùng rồi chia ảnh cho nó
+// (giấy → trắng đều; chữ và hình vẫn giữ nguyên độ tương phản tương đối)
+function flatten(d,W,H){
+  const B=Math.max(16,Math.round(Math.max(W,H)/160)),gw=Math.ceil(W/B),gh=Math.ceil(H/B),G=gw*gh;
+  const bg=[new Float32Array(G),new Float32Array(G),new Float32Array(G)];
+  const hist=new Uint16Array(256);
+  for(let ch=0;ch<3;ch++){
+    for(let gy=0;gy<gh;gy++)for(let gx=0;gx<gw;gx++){
+      hist.fill(0);let cnt=0;
+      const x0=gx*B,y0=gy*B,x1=Math.min(W,x0+B),y1=Math.min(H,y0+B);
+      for(let y=y0;y<y1;y+=2)for(let x=x0;x<x1;x+=2){hist[d[4*(y*W+x)+ch]]++;cnt++}
+      // 80% độ sáng cao nhất trong ô = màu giấy (bỏ qua nét chữ tối)
+      let s=0,t=cnt*.8,v=255;for(let i=0;i<256;i++){s+=hist[i];if(s>=t){v=i;break}}
+      bg[ch][gy*gw+gx]=v;
+    }
+  }
+  // ô gần như toàn mực/hình (đậm) → lấy theo hàng xóm: max filter rồi làm mờ lưới
+  const tmp=new Float32Array(G),R=2;
+  for(let ch=0;ch<3;ch++){
+    const a=bg[ch];
+    for(let gy=0;gy<gh;gy++)for(let gx=0;gx<gw;gx++){
+      let m=0;for(let dy=-R;dy<=R;dy++)for(let dx=-R;dx<=R;dx++){
+        const yy=gy+dy,xx=gx+dx;if(yy<0||xx<0||yy>=gh||xx>=gw)continue;
+        const v=a[yy*gw+xx];if(v>m)m=v}
+      tmp[gy*gw+gx]=m;
+    }
+    for(let pass=0;pass<2;pass++){
+      for(let gy=0;gy<gh;gy++)for(let gx=0;gx<gw;gx++){
+        let s=0,c=0;for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
+          const yy=gy+dy,xx=gx+dx;if(yy<0||xx<0||yy>=gh||xx>=gw)continue;s+=tmp[yy*gw+xx];c++}
+        a[gy*gw+gx]=s/c;
+      }
+      tmp.set(a);
+    }
+  }
+  // chia từng điểm ảnh cho nền nội suy song tuyến giữa tâm các ô
+  const xi=new Int32Array(W),xf=new Float32Array(W);
+  for(let x=0;x<W;x++){const f=Math.max(0,Math.min(gw-1.001,(x+.5)/B-.5));xi[x]=f|0;xf[x]=f-(f|0)}
+  const T=250;
+  for(let y=0;y<H;y++){
+    const fy=Math.max(0,Math.min(gh-1.001,(y+.5)/B-.5)),yi=fy|0,yf=fy-yi,r0=yi*gw,r1=(yi+1)*gw;
+    for(let x=0;x<W;x++){
+      const i0=r0+xi[x],i1=r1+xi[x],fx=xf[x],j=4*(y*W+x);
+      for(let ch=0;ch<3;ch++){
+        const a=bg[ch];
+        let b=(a[i0]*(1-fx)+a[i0+1]*fx)*(1-yf)+(a[i1]*(1-fx)+a[i1+1]*fx)*yf;
+        if(b<50)b=50;
+        const v=d[j+ch]*T/b;d[j+ch]=v>255?255:v;
+      }
+    }
+  }
+}
+// Làm rõ trang: xoá bóng, kéo giãn độ sáng (giấy → trắng, chữ → đậm hơn) rồi làm nét (unsharp nhẹ)
+function enhanceCanvas(c){
+  const W=c.width,H=c.height,x=c.getContext('2d'),im=x.getImageData(0,0,W,H),d=im.data,n=W*H;
+  if(deshadow)flatten(d,W,H);
+  if(!enhance){x.putImageData(im,0,0);return c}
+  const hist=new Uint32Array(256);
+  for(let i=0;i<n;i+=7){hist[(d[4*i]*77+d[4*i+1]*150+d[4*i+2]*29)>>8]++}
+  const tot=Math.ceil(n/7),pct=p=>{let s=0;for(let i=0;i<256;i++){s+=hist[i];if(s>=tot*p)return i}return 255};
+  const lo=pct(.005),hi=Math.max(pct(.8),150);
+  if(hi-lo>60){
+    const lut=new Uint8Array(256);
+    for(let i=0;i<256;i++)lut[i]=Math.max(0,Math.min(255,(i-lo)*255/(hi-lo)));
+    for(let i=0;i<n;i++){const j=4*i;d[j]=lut[d[j]];d[j+1]=lut[d[j+1]];d[j+2]=lut[d[j+2]]}
+  }
+  // unsharp: out = c + a*(4c − tổng 4 điểm lân cận) trên bản sao
+  const s=new Uint8ClampedArray(d),a=.55;
+  for(let y=1;y<H-1;y++)for(let xx=1;xx<W-1;xx++){
+    const j=4*(y*W+xx);
+    for(let k=0;k<3;k++){
+      const v=s[j+k];d[j+k]=v+a*(4*v-s[j+k-4]-s[j+k+4]-s[j+k-4*W]-s[j+k+4*W]);
+    }
+  }
+  x.putImageData(im,0,0);return c;
+}
+/* ---------- Dàn phẳng giấy nhăn / cong ---------- */
+// nội suy tuyến tính trên mảng điểm; centered=true: các điểm nằm giữa các dải đều nhau
+function lerpArr(a,t,centered){
+  const n=a.length;if(n===1)return a[0];
+  let f=centered?t*n-.5:t*(n-1);f=Math.max(0,Math.min(n-1.0001,f));
+  const i=f|0,k=f-i,p=a[i],q=a[i+1];
+  return Array.isArray(p)?[p[0]+(q[0]-p[0])*k,p[1]+(q[1]-p[1])*k]:p+(q-p)*k;
+}
+// Dò 4 cạnh THỰC của tờ giấy (cong) từ mặt nạ, trả về độ lệch của từng cạnh so với cạnh thẳng của qi (toạ độ ảnh nguồn).
+// null nếu giấy gần như phẳng.
+function edgeCurves(det,q0,qi){
+  const {mask,w,h,s}=det,N=40;
+  const inM=(x,y)=>{x=Math.round(x*s-.5);y=Math.round(y*s-.5);return x>=0&&y>=0&&x<w&&y<h&&mask[y*w+x]===1};
+  const lerp=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
+  const marg=2.5/s,step=.5/s;
+  const med=(a,i)=>{const w5=[];for(let k=-2;k<=2;k++)w5.push(a[Math.max(0,Math.min(a.length-1,i+k))]);w5.sort((x,y)=>x-y);return w5[2]};
+  function curve(A0,A1,B0,B1,R0,R1){
+    const raw=[];
+    for(let i=0;i<N;i++){
+      const t=i/(N-1),a=lerp(A0,A1,t),b=lerp(B0,B1,t),len=dist(a,b)||1,dx=(b[0]-a[0])/len,dy=(b[1]-a[1])/len;
+      let found=null;
+      // đi từ ngoài biên vào trong, gặp điểm giấy đầu tiên = mép giấy thật
+      for(let d=-.07*len;d<=.12*len;d+=step){if(inM(a[0]+dx*d,a[1]+dy*d)){found=d;break}}
+      const ref=lerp(R0,R1,t);
+      if(found===null){raw.push(null);continue}
+      const pt=[a[0]+dx*(found+marg),a[1]+dy*(found+marg)],lim=.08*len;
+      raw.push([Math.max(-lim,Math.min(lim,pt[0]-ref[0])),Math.max(-lim,Math.min(lim,pt[1]-ref[1]))]);
+    }
+    // điền chỗ thiếu bằng 0, lọc trung vị rồi làm mượt
+    const xs=raw.map(p=>p?p[0]:0),ys=raw.map(p=>p?p[1]:0);
+    const fx=xs.map((_,i)=>med(xs,i)),fy=ys.map((_,i)=>med(ys,i));
+    const sm=a=>a.map((_,i)=>{let s2=0,c=0;for(let k=-2;k<=2;k++){const j=i+k;if(j>=0&&j<a.length){s2+=a[j];c++}}return s2/c});
+    const ox=sm(sm(fx)),oy=sm(sm(fy));
+    // ép 2 đầu cạnh trùng đúng góc: trừ đi đoạn thẳng nối 2 đầu
+    const e0=[ox[0],oy[0]],e1=[ox[N-1],oy[N-1]];
+    return ox.map((_,i)=>{const t=i/(N-1);return[ox[i]-(e0[0]*(1-t)+e1[0]*t),oy[i]-(e0[1]*(1-t)+e1[1]*t)]});
+  }
+  const o={
+    t:curve(q0[0],q0[1],q0[3],q0[2],qi[0],qi[1]),
+    b:curve(q0[3],q0[2],q0[0],q0[1],qi[3],qi[2]),
+    l:curve(q0[0],q0[3],q0[1],q0[2],qi[0],qi[3]),
+    r:curve(q0[1],q0[2],q0[0],q0[3],qi[1],qi[2])
+  };
+  const W=(dist(qi[0],qi[1])+dist(qi[3],qi[2]))/2,H=(dist(qi[0],qi[3])+dist(qi[1],qi[2]))/2;
+  let mx=0;for(const k of 'tblr')for(const p of o[k])mx=Math.max(mx,Math.hypot(p[0],p[1]));
+  if(mx<.004*Math.max(W,H))return null; // cạnh gần thẳng → khỏi dàn
+  return o;
+}
+// Ước lượng độ lượn của các dòng chữ theo chiều ngang: so khớp biểu đồ mực theo hàng giữa các dải dọc liên tiếp.
+// Trả về mảng sy (đơn vị v, theo từng dải) hoặc null nếu trang ít chữ / không cần chỉnh.
+function estimateSy(c,q,W,H,off){
+  const Wl=420,Hl=Math.max(100,Math.round(Wl*H/W)),o=warp(c,q,Wl,Hl,off&&{t:off.t,b:off.b,l:off.l,r:off.r});
+  const d=o.getContext('2d').getImageData(0,0,Wl,Hl).data,lum=new Uint8Array(Wl*Hl),hist=new Uint32Array(256);
+  for(let i=0;i<Wl*Hl;i++){const v=(d[4*i]*77+d[4*i+1]*150+d[4*i+2]*29)>>8;lum[i]=v;hist[v]++}
+  let s=0,p80=255;for(let i=0;i<256;i++){s+=hist[i];if(s>=.8*Wl*Hl){p80=i;break}}
+  const thr=p80*.78,sw=Math.max(4,Math.round(Wl/48)),K=Math.floor(Wl/sw);
+  // bỏ viền 3% để mép giấy không làm nhiễu
+  const mx=Math.round(Wl*.03),my=Math.round(Hl*.03);
+  const prof=[];let inkStrips=0,inkTot=0;
+  for(let k=0;k<K;k++){
+    const pr=new Float32Array(Hl);let sum=0;
+    for(let y=my;y<Hl-my;y++){let c2=0;for(let x=k*sw;x<(k+1)*sw;x++){if(x<mx||x>=Wl-mx)continue;if(lum[y*Wl+x]<thr)c2++}pr[y]=c2;sum+=c2}
+    const sm=new Float32Array(Hl);for(let y=1;y<Hl-1;y++)sm[y]=(pr[y-1]+2*pr[y]+pr[y+1])/4;
+    prof.push(sm);inkTot+=sum;if(sum>sw*Hl*.01)inkStrips++;
+  }
+  if(inkStrips<K*.4||inkTot>.4*Wl*Hl)return null; // ít chữ hoặc toàn mảng đậm → không đoán
+  const M=Math.max(3,Math.round(.02*Hl)),cum=new Float32Array(K);let qs=0,qn=0;
+  const dot=(a,b,dd)=>{let t=0;for(let y=M;y<Hl-M;y++)t+=a[y]*b[y-dd];return t};
+  for(let k=1;k<K;k++){
+    const a=prof[k],b=prof[k-1],na=Math.sqrt(dot(a,a,0)),nb=Math.sqrt(dot(b,b,0));
+    let bd=0,bc=-1;
+    if(na>0&&nb>0){for(let dd=-M;dd<=M;dd++){const cc=dot(a,b,dd)/(na*nb);if(cc>bc){bc=cc;bd=dd}}qs+=bc;qn++}
+    cum[k]=cum[k-1]+(bc>.35?bd:0);
+  }
+  if(!qn||qs/qn<.55)return null; // các dải không khớp nhau → không tin
+  // làm mượt và bỏ phần nghiêng tuyến tính (xoay trang đã do khung 4 góc lo)
+  const sm2=Array.from(cum,(_,i)=>{let t=0,n=0;for(let j=-2;j<=2;j++){const m=i+j;if(m>=0&&m<K){t+=cum[m];n++}}return t/n});
+  let sx=0,sy=0,sxx=0,sxy=0;sm2.forEach((v,i)=>{sx+=i;sy+=v;sxx+=i*i;sxy+=i*v});
+  const sl=(K*sxy-sx*sy)/(K*sxx-sx*sx||1),ic=(sy-sl*sx)/K;
+  const res=sm2.map((v,i)=>v-(sl*i+ic));
+  const lim=.05*Hl;let amp=0;for(let i=0;i<K;i++){res[i]=Math.max(-lim,Math.min(lim,res[i]));amp=Math.max(amp,Math.abs(res[i]))}
+  if(amp<1.2)return null; // lệch dưới ~1px ở độ phân giải thấp → bỏ qua
+  return res.map(v=>v/Hl); // nội dung dải bị trôi XUỐNG c px → hàng phẳng y lấy mẫu từ nguồn tại y + c
+}
+// Kéo phẳng tứ giác q thành ảnh W×H (biến đổi phối cảnh); off (tuỳ chọn): viền cong {t,b,l,r} + độ lượn dòng chữ sy
+function warp(c,q,W,H,off){
+  const SW=c.width,SH=c.height,S=(c._img||(c._img=c.getContext('2d').getImageData(0,0,SW,SH))).data;
+  const [p0,p1,p2,p3]=q,x0=p0[0],y0=p0[1],x1=p1[0],y1=p1[1],x2=p2[0],y2=p2[1],x3=p3[0],y3=p3[1];
+  const dx1=x1-x2,dx2=x3-x2,dx3=x0-x1+x2-x3,dy1=y1-y2,dy2=y3-y2,dy3=y0-y1+y2-y3;
+  const den=dx1*dy2-dx2*dy1||1e-9,G=(dx3*dy2-dx2*dy3)/den,Hh=(dx1*dy3-dx3*dy1)/den;
+  const a=x1-x0+G*x1,b=x3-x0+Hh*x3,d=y1-y0+G*y1,e=y3-y0+Hh*y3;
+  const o=document.createElement('canvas');o.width=W;o.height=H;
+  const ox=o.getContext('2d'),od=ox.createImageData(W,H),D=od.data;
+  // độ lệch viền cong tính sẵn theo từng cột (trên/dưới) và từng hàng (trái/phải)
+  let tX,tY,bX,bY,sy,lX,lY,rX,rY;
+  if(off){
+    if(off.t){tX=new Float32Array(W);tY=new Float32Array(W);bX=new Float32Array(W);bY=new Float32Array(W);
+      for(let x=0;x<W;x++){const u=(x+.5)/W,t=lerpArr(off.t,u),b2=lerpArr(off.b,u);tX[x]=t[0];tY[x]=t[1];bX[x]=b2[0];bY[x]=b2[1]}
+      lX=new Float32Array(H);lY=new Float32Array(H);rX=new Float32Array(H);rY=new Float32Array(H);
+      for(let y=0;y<H;y++){const v=(y+.5)/H,l=lerpArr(off.l,v),r=lerpArr(off.r,v);lX[y]=l[0];lY[y]=l[1];rX[y]=r[0];rY[y]=r[1]}}
+    if(off.sy){sy=new Float32Array(W);for(let x=0;x<W;x++)sy[x]=lerpArr(off.sy,(x+.5)/W,true)}
+  }
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    // độ dịch dòng chữ giảm dần về 0 sát mép trên/dưới (6% chiều cao) để không lấy mẫu ra ngoài tờ giấy
+    const u=(x+.5)/W,v=(y+.5)/H,vv=sy?v+sy[x]*Math.min(1,Math.min(v,1-v)/.06):v,z=G*u+Hh*vv+1;
+    let X=(a*u+b*vv+x0)/z-.5,Y=(d*u+e*vv+y0)/z-.5;
+    if(tX){X+=(1-v)*tX[x]+v*bX[x]+(1-u)*lX[y]+u*rX[y];Y+=(1-v)*tY[x]+v*bY[x]+(1-u)*lY[y]+u*rY[y]}
+    X=Math.max(0,Math.min(SW-1.001,X));Y=Math.max(0,Math.min(SH-1.001,Y));
+    const ix=X|0,iy=Y|0,fx=X-ix,fy=Y-iy,i=(iy*SW+ix)*4,o2=(y*W+x)*4;
+    for(let k=0;k<3;k++)D[o2+k]=(S[i+k]*(1-fx)+S[i+4+k]*fx)*(1-fy)+(S[i+SW*4+k]*(1-fx)+S[i+SW*4+4+k]*fx)*fy;
+    D[o2+3]=255;
+  }
+  ox.putImageData(od,0,0);return o;
+}
+// Kích thước ảnh đầu ra: gần tỉ lệ A4 thì ép đúng A4, còn lại giữ tỉ lệ thật của vùng cắt
+function outSize(q){
+  const W=(dist(q[0],q[1])+dist(q[3],q[2]))/2,H=(dist(q[0],q[3])+dist(q[1],q[2]))/2,r=Math.max(W,H)/Math.min(W,H),[pw,ph]=paper;
+  if(r>1.3&&r<1.53){ // tỉ lệ khổ A: ép đúng khổ giấy ở đúng dpi đã chọn
+    const L=Math.round(ph/25.4*dpi),S=Math.round(pw/25.4*dpi);
+    lastEff=Math.round(Math.min(Math.min(W,H)/(pw/25.4),Math.max(W,H)/(ph/25.4)));lastCr=true; // dpi THẬT của ảnh nguồn
+    return W>H?[L,S]:[S,L];
+  }
+  lastEff=0;lastCr=false; // không rõ khổ giấy: giữ nguyên điểm ảnh gốc, không phóng to
+  return[Math.max(200,Math.round(W)),Math.max(200,Math.round(H))];
+}
+
+/* ---------- Màn hình xem lại ảnh vừa chụp ---------- */
+let rev=null,revQueue=[],drag=-1;
+function revHint(){
+  $('revHint').textContent=!rev?'':rev.full
+    ?(autoCrop?'Không nhận diện được tờ giấy. Kéo 4 chấm để chọn vùng cắt, hoặc bấm Sử dụng ảnh để giữ ảnh gốc.':'Tự cắt đang tắt — sẽ dùng ảnh gốc. (Kéo 4 chấm nếu muốn tự chọn vùng cắt.)')
+    :(rev.off&&dewarp&&!rev.edited?'Viền giấy đang cong/nhăn — sẽ được dàn phẳng. Kéo 4 chấm nếu cần chỉnh.':'Vùng sẽ được giữ lại nằm trong khung xanh. Kéo 4 chấm nếu cần chỉnh.');
+}
+function revDraw(){
+  if(!rev)return;
+  const cv=$('revCv'),cw=cv.clientWidth,ch=cv.clientHeight;if(!cw||!ch)return;
+  cv.width=cw;cv.height=ch;
+  const x=cv.getContext('2d'),c=rev.c,s=Math.min(cw/c.width,ch/c.height),px=(cw-c.width*s)/2,py=(ch-c.height*s)/2;
+  rev.g={s,px,py};
+  x.drawImage(c,px,py,c.width*s,c.height*s);
+  const pts=rev.q.map(p=>[px+p[0]*s,py+p[1]*s]);
+  // nếu dò được viền cong → vẽ đúng đường viền cong đó (thay cho 4 cạnh thẳng)
+  let ring=null;
+  if(rev.off&&dewarp&&!rev.edited&&!rev.full){
+    const qi=inset(rev.q,.006),o=rev.off,N=o.t.length,P=[];
+    const at=(A,B,t,dd)=>[A[0]+(B[0]-A[0])*t+dd[0],A[1]+(B[1]-A[1])*t+dd[1]];
+    for(let i=0;i<N;i++)P.push(at(qi[0],qi[1],i/(N-1),o.t[i]));
+    for(let i=0;i<N;i++)P.push(at(qi[1],qi[2],i/(N-1),o.r[i]));
+    for(let i=N-1;i>=0;i--)P.push(at(qi[3],qi[2],i/(N-1),o.b[i]));
+    for(let i=N-1;i>=0;i--)P.push(at(qi[0],qi[3],i/(N-1),o.l[i]));
+    ring=P.map(p=>[px+p[0]*s,py+p[1]*s]);
+  }
+  const path=()=>{const R=ring||pts;x.moveTo(R[0][0],R[0][1]);for(let i=1;i<R.length;i++)x.lineTo(R[i][0],R[i][1]);x.closePath()};
+  if(!rev.full){x.beginPath();x.rect(0,0,cw,ch);path();x.fillStyle='rgba(0,0,0,.55)';x.fill('evenodd')}
+  x.beginPath();path();x.lineWidth=3;x.strokeStyle=rev.full?'rgba(255,255,255,.7)':'#2ebd6b';if(rev.full)x.setLineDash([8,6]);x.stroke();x.setLineDash([]);
+  x.fillStyle='#fff';x.strokeStyle='#2ebd6b';x.lineWidth=3;
+  pts.forEach(p=>{x.beginPath();x.arc(p[0],p[1],11,0,6.283);x.fill();x.stroke()});
+}
+function startReview(c){revQueue.push(c);if(!rev)nextReview()}
+function nextReview(){
+  const c=revQueue.shift();
+  if(!c){rev=null;$('review').classList.remove('on');return}
+  let q=autoCrop?detect(c,c.width,c.height,640):null;
+  let off=null;
+  try{if(q&&q.det)off=edgeCurves(q.det,q,inset(q,.006))}catch{}
+  rev={c,q:q||[[0,0],[c.width,0],[c.width,c.height],[0,c.height]],full:!q,off};
+  $('review').classList.add('on');
+  $('revUse').disabled=$('revRetake').disabled=false;
+  revHint();revDraw();
+}
+window.addEventListener('resize',revDraw);
+const cvx=$('revCv');
+cvx.onpointerdown=e=>{
+  if(!rev||!rev.g)return;
+  const r=cvx.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,{s,px,py}=rev.g;
+  let bi=-1,bd=48;
+  rev.q.forEach((p,i)=>{const d=Math.hypot(px+p[0]*s-x,py+p[1]*s-y);if(d<bd){bd=d;bi=i}});
+  if(bi>=0){drag=bi;cvx.setPointerCapture(e.pointerId)}
+};
+cvx.onpointermove=e=>{
+  if(drag<0||!rev)return;
+  const r=cvx.getBoundingClientRect(),{s,px,py}=rev.g,c=rev.c;
+  rev.q[drag]=[Math.max(0,Math.min(c.width,(e.clientX-r.left-px)/s)),Math.max(0,Math.min(c.height,(e.clientY-r.top-py)/s))];
+  rev.edited=true;
+  if(rev.full){rev.full=false;revHint()}
+  revDraw();
+};
+cvx.onpointerup=cvx.onpointercancel=()=>{drag=-1};
+$('revRetake').onclick=()=>{if(rev)nextReview()};
+$('revUse').onclick=async()=>{
+  if(!rev)return;
+  const r=rev;$('revUse').disabled=$('revRetake').disabled=true;
+  $('revHint').textContent='Đang xử lý ảnh…';
+  await new Promise(res=>setTimeout(res,30));
+  try{
+    let o,eff=0,cr=false;
+    if(r.full){
+      o=r.c;
+    }else{
+      const q=autoCrop&&!r.edited?inset(r.q,.006):r.q,[W,H]=outSize(q);eff=lastEff;cr=lastCr;
+      let off=null;
+      if(dewarp){
+        $('revHint').textContent='Đang dàn phẳng trang…';await new Promise(res=>setTimeout(res,20));
+        off=(autoCrop&&!r.edited&&r.off)?{t:r.off.t,b:r.off.b,l:r.off.l,r:r.off.r}:null;
+        try{const sy=estimateSy(r.c,q,W,H,off);if(sy)off=Object.assign(off||{},{sy})}catch{}
+      }
+      o=warp(r.c,q,W,H,off); // 1 lần lấy mẫu duy nhất từ ảnh gốc → không bị mờ thêm
+    }
+    r.c._img=null;
+    if(enhance||deshadow){$('revHint').textContent='Đang xử lý bóng và làm nét…';await new Promise(res=>setTimeout(res,20));enhanceCanvas(o)}
+    if(!await out(o,cr,eff))toast('Không lưu được ảnh, thử lại.');
+  }catch(e){toast('Lỗi xử lý ảnh.')}
+  nextReview();
+};
+$('crop').onclick=()=>{autoCrop=!autoCrop;$('crop').classList.toggle('off',!autoCrop);$('crop').textContent='✂️ Cắt nền: '+(autoCrop?'Bật':'Tắt')};
+$('shd').onclick=()=>{deshadow=!deshadow;$('shd').classList.toggle('off',!deshadow);$('shd').textContent='🌗 Xoá bóng: '+(deshadow?'Bật':'Tắt')};
+// nút ⚙️: bấm mới hiện các tuỳ chọn; bấm ra ngoài (hoặc bấm nút chụp) thì tự ẩn
+function setOpts(on){$('opts').hidden=!on;$('opt').classList.toggle('on',on);$('opt').setAttribute('aria-expanded',on)}
+$('opt').onclick=e=>{e.stopPropagation();setOpts($('opts').hidden)};
+document.addEventListener('pointerdown',e=>{if(!$('opts').hidden&&!e.target.closest('#opts,#opt'))setOpts(false)});
+$('dwp').onclick=()=>{dewarp=!dewarp;$('dwp').classList.toggle('off',!dewarp);$('dwp').textContent='📐 Dàn phẳng: '+(dewarp?'Bật':'Tắt')};
+$('enh').onclick=()=>{enhance=!enhance;$('enh').classList.toggle('off',!enhance);$('enh').textContent='✨ Làm nét: '+(enhance?'Bật':'Tắt')};
+$('enh').click();$('shd').click(); // mặc định TẮT để giữ đúng màu gốc (bật lại nếu cần)
+
+/* ---------- Flow ---------- */
+$('start').onclick=async()=>{
+  const name=$('folder').value.trim();dpi=+$('q').value;paper=$('pp').value==='A3'?[297,420]:[210,297];
+  if(!name){$('err').textContent='Vui lòng nhập tên thư mục.';return}
+  $('err').textContent='';
+  let why='';
+  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia)why='Trang không chạy qua HTTPS nên không xem trực tiếp camera được.';
+  else try{await startCam()}catch(e){why=camErr(e)}
+  // chỉ cho scan bằng camera trực tiếp: không mở được camera thì dừng lại ở đây, không có đường nhập ảnh khác
+  if(why){$('err').textContent=why+' Hãy cho phép camera rồi bấm "Bắt đầu scan" lại.';stopCam();return}
+  folder=safe(name);docs=[];pages=[];zipBlob=null;revQueue=[];rev=null;
+  $('fname').textContent='📁 '+folder;
+  newDoc();show('scan');
+};
+$('folder').onkeydown=e=>{if(e.key==='Enter')$('start').click()};
+
+function newDoc(){
+  pages.forEach(p=>URL.revokeObjectURL(p.url));
+  pages=[];
+  curName='Tài liệu '+String(docs.length+1).padStart(2,'0');$('docLabel').textContent='📄 '+curName;
+  render();
+}
+
+function render(){
+  const s=$('strip');s.innerHTML='';
+  if(!pages.length){s.innerHTML='<span class="e">Chưa có trang nào — bấm nút tròn để chụp</span>'}
+  pages.forEach((p,i)=>{
+    const d=document.createElement('div');d.className='t';
+    d.innerHTML=`<img src="${p.url}"><b>×</b><i>${i+1}</i>`;
+    d.querySelector('b').onclick=()=>{URL.revokeObjectURL(p.url);pages.splice(i,1);render()};
+    s.appendChild(d);
+  });
+  s.scrollLeft=s.scrollWidth;
+  $('cnt').textContent=`${pages.length} trang · ${pages.length?'~'+fmtMB(pdfSize()):'0 MB'} · ${docs.length} file đã lưu`;
+  $('saveDoc').disabled=!pages.length;
+}
+
+let popT;
+function showPop(url,n,eff){
+  const p=$('pop');$('popImg').src=url;$('popTxt').textContent='✓ Trang '+n+(eff?' · ~'+eff+' dpi':'');
+  p.style.display='none';void p.offsetWidth;p.style.display='flex';
+  clearTimeout(popT);popT=setTimeout(()=>p.style.display='none',1400);
+}
+function out(c,cr,eff){return new Promise(res=>c.toBlob(b=>{
+  if(b){const url=URL.createObjectURL(b);pages.push({blob:b,w:c.width,h:c.height,pw:cr?c.width*72/dpi:595,url});render();showPop(url,pages.length,eff);
+    if(eff&&eff<dpi*.95)toast(`Trang ${pages.length} chỉ đạt ~${eff} dpi thật (yêu cầu ${dpi}). Đưa camera lại gần tờ giấy hơn.`)}
+  res(!!b)},'image/jpeg',.92))}
+// Chụp = lấy nguyên khung hình, chưa căn góc/cắt gì; việc cắt nền làm khi bấm "Sử dụng ảnh"
+function capture(src,sw,sh){startReview(snap(src,sw,sh))}
+let shooting=false;
+$('shutter').onclick=async()=>{
+  const v=$('v');if(!v.videoWidth||shooting)return;
+  shooting=true;
+  const f=$('flash');f.style.opacity=.8;setTimeout(()=>f.style.opacity=0,120);
+  navigator.vibrate?.(30);
+  try{
+    // ưu tiên ảnh tĩnh độ phân giải tối đa của camera (nét hơn khung hình video); không được thì dùng khung video
+    let done=false;
+    if(imgCap){
+      try{
+        const blob=await imgCap.takePhoto(),bmp=await createImageBitmap(blob);
+        if(bmp.width>=v.videoWidth*.9){capture(bmp,bmp.width,bmp.height);done=true}
+      }catch{}
+    }
+    if(!done)capture(v,v.videoWidth,v.videoHeight);
+  }finally{shooting=false}
+};
+
+function askName(def){return new Promise(res=>{
+  const d=$('nameDlg'),i=$('nameIn');i.value=def;d.hidden=false;
+  // focus ĐỒNG BỘ ngay trong lúc xử lý cú chạm (không setTimeout/await) thì iOS/Android mới tự bật bàn phím
+  i.focus({preventScroll:true});try{i.setSelectionRange(0,i.value.length)}catch{}
+  const end=v=>{d.hidden=true;$('nameOk').onclick=$('nameNo').onclick=i.onkeydown=null;res(v)};
+  $('nameOk').onclick=()=>end(i.value.trim()||def);$('nameNo').onclick=()=>end(null);
+  i.onkeydown=e=>{if(e.key==='Enter')end(i.value.trim()||def)};
+})}
+// Kết thúc file: hỏi tên file, lưu, camera vẫn chạy để scan file kế tiếp
+async function saveDoc(){
+  if(!pages.length)return false;
+  const nm=await askName(curName);if(nm===null)return false; // hộp tên hiện + bàn phím bật ngay, trước mọi await
+  await chain;
+  if(!pages.length)return false;
+  let base=safe(nm),name=base,n=2;
+  while(docs.some(d=>d.name.toLowerCase()===(name+'.pdf').toLowerCase()))name=base+'_'+n++;
+  const pgs=await Promise.all(pages.map(async p=>({...p,data:new Uint8Array(await p.blob.arrayBuffer())})));
+  docs.push({name:name+'.pdf',pages:pgs.length,data:makePDF(pgs,nm)});
+  newDoc();
+  toast('Đã lưu '+name+'.pdf — tiếp tục scan file mới');
+  return true;
+}
+$('saveDoc').onclick=async()=>{$('saveDoc').disabled=true;await saveDoc();render()};
+
+// Kết thúc thư mục: lưu file đang dở (nếu có, hỏi tên) rồi đóng gói tất cả thành .zip
+$('saveFolder').onclick=async()=>{
+  if(pages.length){if(!await saveDoc())return}
+  if(!docs.length){toast('Chưa có tài liệu nào được lưu.');return}
+  stopCam();
+  zipBlob=new Blob([makeZip(docs.map(d=>({name:folder+'/'+d.name,data:d.data})))],{type:'application/zip'});
+  $('sum').textContent=`Thư mục “${folder}” gồm ${docs.length} tài liệu`;
+  $('list').innerHTML=docs.map(d=>`<div><span>📄 ${esc(d.name)}</span><span class="m">${d.pages} trang · ${fmtMB(d.data.length)}</span></div>`).join('');
+  show('done');
+};
+
+async function download(){
+  const a=document.createElement('a'),u=URL.createObjectURL(zipBlob);a.href=u;a.download=folder+'.zip';
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);
+}
+$('dl').onclick=download;
+
+// Gửi qua Zalo: mở bảng chia sẻ của điện thoại với 1 file .zip của cả thư mục, chọn Zalo trong danh sách.
+$('zalo').onclick=async()=>{
+  if(!zipBlob)return;
+  const zf=new File([zipBlob],folder+'.zip',{type:'application/zip'});
+  try{
+    if(navigator.canShare?.({files:[zf]})){await navigator.share({files:[zf],title:folder});return}
+  }catch(e){if(e.name==='AbortError')return}
+  await download();
+  toast('Máy này không chia sẻ trực tiếp được. File .zip đã tải về — mở Zalo, chọn đính kèm file rồi gửi.');
+};
+$('again').onclick=()=>{docs=[];zipBlob=null;$('folder').value='';$('err').textContent='';show('setup')};
+
+/* ---------- PDF (mỗi ảnh JPEG = 1 trang) ---------- */
+function concat(parts){
+  const out=new Uint8Array(parts.reduce((s,p)=>s+p.length,0));let o=0;
+  for(const p of parts){out.set(p,o);o+=p.length}return out;
+}
+const ICC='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';
+function makePDF(pgs,title){
+  title=(title||'Scan').normalize('NFC');
+  const enc=new TextEncoder(),parts=[],offs=[];let len=0;
+  const push=x=>{const b=typeof x==='string'?enc.encode(x):x;parts.push(b);len+=b.length};
+  const obj=(id,fn)=>{offs[id]=len;push(`${id} 0 obj\n`);fn();push('\nendobj\n')};
+  const n=pgs.length,M=3+3*n,iso=new Date().toISOString().slice(0,19)+'Z',pd='D:'+iso.replace(/[-:T]/g,'').slice(0,14)+'Z';
+  const esc=t=>t.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'})[c]);
+  let hx='FEFF';for(let i=0;i<title.length;i++)hx+=title.charCodeAt(i).toString(16).padStart(4,'0').toUpperCase();
+  const id=[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,'0')).join('');
+  const xmp=enc.encode(`<?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?>\n<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">`
+   +`<rdf:Description rdf:about="" xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/"><pdfaid:part>1</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance></rdf:Description>`
+   +`<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title><rdf:Alt><rdf:li xml:lang="x-default">${esc(title)}</rdf:li></rdf:Alt></dc:title></rdf:Description>`
+   +`<rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/"><xmp:CreateDate>${iso}</xmp:CreateDate><xmp:ModifyDate>${iso}</xmp:ModifyDate><xmp:CreatorTool>Scan</xmp:CreatorTool></rdf:Description>`
+   +`<rdf:Description rdf:about="" xmlns:pdf="http://ns.adobe.com/pdf/1.3/"><pdf:Producer>Scan</pdf:Producer></rdf:Description>`
+   +`</rdf:RDF></x:xmpmeta>\n<?xpacket end="w"?>`);
+  const icc=Uint8Array.from(atob(ICC),c=>c.charCodeAt(0));
+  push('%PDF-1.4\n');push(new Uint8Array([37,226,227,207,211,10]));
+  obj(1,()=>push(`<</Type/Catalog/Pages 2 0 R/Metadata ${M} 0 R/OutputIntents[${M+1} 0 R]>>`));
+  obj(2,()=>push(`<</Type/Pages/Count ${n}/Kids[${pgs.map((_,i)=>`${3+3*i} 0 R`).join(' ')}]>>`));
+  pgs.forEach((p,i)=>{
+    const pid=3+3*i,W=+p.pw.toFixed(2),H=+(p.pw*p.h/p.w).toFixed(2),c=`q ${W} 0 0 ${H} 0 0 cm /Im0 Do Q`;
+    obj(pid,()=>push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${H}]/Resources<</XObject<</Im0 ${pid+2} 0 R>>>>/Contents ${pid+1} 0 R>>`));
+    obj(pid+1,()=>push(`<</Length ${c.length}>>\nstream\n${c}\nendstream`));
+    obj(pid+2,()=>{push(`<</Type/XObject/Subtype/Image/Width ${p.w}/Height ${p.h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${p.data.length}>>\nstream\n`);push(p.data);push('\nendstream')});
+  });
+  obj(M,()=>{push(`<</Type/Metadata/Subtype/XML/Length ${xmp.length}>>\nstream\n`);push(xmp);push('\nendstream')});
+  obj(M+1,()=>push(`<</Type/OutputIntent/S/GTS_PDFA1/OutputConditionIdentifier(sRGB IEC61966-2.1)/Info(sRGB IEC61966-2.1)/DestOutputProfile ${M+2} 0 R>>`));
+  obj(M+2,()=>{push(`<</N 3/Length ${icc.length}>>\nstream\n`);push(icc);push('\nendstream')});
+  obj(M+3,()=>push(`<</Title<${hx}>/Creator(Scan)/Producer(Scan)/CreationDate(${pd})/ModDate(${pd})>>`));
+  const total=M+3,xref=len;let x=`xref\n0 ${total+1}\n0000000000 65535 f \n`;
+  for(let i=1;i<=total;i++)x+=String(offs[i]).padStart(10,'0')+' 00000 n \n';
+  push(x+`trailer\n<</Size ${total+1}/Root 1 0 R/Info ${M+3} 0 R/ID[<${id}><${id}>]>>\nstartxref\n${xref}\n%%EOF`);
+  return concat(parts);
+}
+
+/* ---------- ZIP (không nén) ---------- */
+const CRC=(()=>{const t=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(b){let c=~0;for(let i=0;i<b.length;i++)c=CRC[(c^b[i])&255]^(c>>>8);return ~c>>>0}
+function makeZip(files){
+  const enc=new TextEncoder(),local=[],central=[];let off=0;
+  const d=new Date(),time=(d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1),date=((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate();
+  for(const f of files){
+    const nm=enc.encode(f.name),crc=crc32(f.data),sz=f.data.length;
+    const lh=new DataView(new ArrayBuffer(30));
+    lh.setUint32(0,0x04034b50,true);lh.setUint16(4,20,true);lh.setUint16(6,0x0800,true);lh.setUint16(8,0,true);
+    lh.setUint16(10,time,true);lh.setUint16(12,date,true);lh.setUint32(14,crc,true);lh.setUint32(18,sz,true);lh.setUint32(22,sz,true);
+    lh.setUint16(26,nm.length,true);lh.setUint16(28,0,true);
+    local.push(new Uint8Array(lh.buffer),nm,f.data);
+    const ch=new DataView(new ArrayBuffer(46));
+    ch.setUint32(0,0x02014b50,true);ch.setUint16(4,20,true);ch.setUint16(6,20,true);ch.setUint16(8,0x0800,true);ch.setUint16(10,0,true);
+    ch.setUint16(12,time,true);ch.setUint16(14,date,true);ch.setUint32(16,crc,true);ch.setUint32(20,sz,true);ch.setUint32(24,sz,true);
+    ch.setUint16(28,nm.length,true);ch.setUint32(42,off,true);
+    central.push(new Uint8Array(ch.buffer),nm);
+    off+=30+nm.length+sz;
+  }
+  const cd=concat(central),end=new DataView(new ArrayBuffer(22));
+  end.setUint32(0,0x06054b50,true);end.setUint16(8,files.length,true);end.setUint16(10,files.length,true);
+  end.setUint32(12,cd.length,true);end.setUint32(16,off,true);
+  return concat([...local,cd,new Uint8Array(end.buffer)]);
+}
+</script>
+</body>
+</html>
